@@ -41,7 +41,7 @@ def take(reg: str, rayon: str = "", punkt: str = "", n: int = Query(1, ge=1, le=
     with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10) as db:
         def grab(p, level):
             rows = db.execute("SELECT * FROM fio_synth.take(%s,%s,%s,%s)", (reg, rayon, p, n - len(items)))
-            items.extend({"fio": " ".join(filter(None, r[:3])), "pol": r[3], "level": level} for r in rows)
+            items.extend({"fio": " ".join(filter(None, r[:3])), "pol": r[3], "reg": reg, "rayon": rayon, "punkt": p, "level": level} for r in rows)
 
         grab(punkt, "punkt" if punkt else "rayon")
         if len(items) < n and rayon:  # не хватило: добираем из соседних мест того же района
