@@ -56,3 +56,55 @@ def take(reg: str, rayon: str = "", punkt: str = "", n: int = Query(1, ge=1, le=
     if not items:
         raise HTTPException(404, "нет свободных ФИО для этой локации")
     return items
+
+# ---------- пара «родитель + ребенок» (синтетика для тестов) ----------
+OSOBYE = {"ПАВЕЛ": "ПАВЛ", "ЛЕВ": "ЛЬВ", "МИХАИЛ": "МИХАЙЛ", "ЯКОВ": "ЯКОВЛЕ"}
+
+def otchestvo(otec, pol):
+    hvost = "ИЧ" if pol == "м" else "НА"
+    if otec == "ИЛЬЯ":
+        return "ИЛЬИЧ" if pol == "м" else "ИЛЬИНИЧНА"
+    if otec == "ЯКОВ":
+        return "ЯКОВЛЕВ" + hvost
+    if otec in OSOBYE:
+        return OSOBYE[otec] + "ОВ" + hvost
+    if otec.endswith(("А", "Я")):
+        return otec[:-1] + ("ИЧ" if pol == "м" else "ИЧНА")
+    if otec == "ДМИТРИЙ":
+        return "ДМИТРИЕВ" + hvost
+    if otec.endswith("ИЙ"):
+        return otec[:-2] + "ЬЕВ" + hvost
+    if otec.endswith(("Й", "Ь")):
+        return otec[:-1] + "ЕВ" + hvost
+    if otec.endswith(("Ж", "Ш", "Ч", "Щ", "Ц")):
+        return otec + "ЕВ" + hvost
+    return otec + "ОВ" + hvost
+
+def familiya(fam, pol):
+    if pol == "ж":
+        if fam.endswith(("ОВ", "ЕВ", "ИН", "ЫН")):
+            return fam + "А"
+        if fam.endswith(("ИЙ", "ЫЙ", "ОЙ")):
+            return fam[:-2] + "АЯ"
+    else:
+        if fam.endswith(("ОВА", "ЕВА", "ИНА", "ЫНА")):
+            return fam[:-1]
+        if fam.endswith("АЯ"):
+            return fam[:-2] + ("ИЙ" if fam[-3] in "КГХ" else "ЫЙ")
+    return fam
+
+@app.post("/pair", dependencies=[Depends(auth)])
+def pair(reg: str, rayon: str = "", punkt: str = ""):
+    people = take(reg, rayon, punkt, 2)
+    if len(people) < 2:
+        raise HTTPException(404, "не хватает свободных ФИО для пары")
+    parent, child = people
+    fam, name = parent["fio"].split()[:2]
+    if parent["pol"] != "м":  # мать: имя отца берем из справочника
+        with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10) as db:
+            name = db.execute("""SELECT im FROM fio_synth.name WHERE pol='м'
+                ORDER BY random() LIMIT 1""").fetchone()[0]
+    pol = "ж" if child["pol"] == "ж" else "м"
+    child_fio = f"{familiya(fam, pol)} {child['fio'].split()[1]} {otchestvo(name, pol)}"
+    return [{**parent, "role": "родитель"},
+            {**child, "fio": child_fio, "pol": pol, "role": "ребенок"}]
