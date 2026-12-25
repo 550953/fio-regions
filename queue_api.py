@@ -60,6 +60,10 @@ def take(reg: str, rayon: str = "", punkt: str = "", n: int = Query(1, ge=1, le=
 # ---------- пара «родитель + ребенок» (синтетика для тестов) ----------
 OSOBYE = {"ПАВЕЛ": "ПАВЛ", "ЛЕВ": "ЛЬВ", "МИХАИЛ": "МИХАЙЛ", "ЯКОВ": "ЯКОВЛЕ"}
 
+POLNYE = {"РОМА": "РОМАН", "САША": "АЛЕКСАНДР", "ДИМА": "ДМИТРИЙ", "СЕРЕЖА": "СЕРГЕЙ",
+          "МИША": "МИХАИЛ", "КОЛЯ": "НИКОЛАЙ", "ВОВА": "ВЛАДИМИР", "НАСТЯ": "АНАСТАСИЯ",
+          "КАТЯ": "ЕКАТЕРИНА", "МАША": "МАРИЯ", "ЛЕНА": "ЕЛЕНА", "ОЛЯ": "ОЛЬГА"}
+
 def otchestvo(otec, pol):
     hvost = "ИЧ" if pol == "м" else "НА"
     if otec == "ИЛЬЯ":
@@ -102,9 +106,14 @@ def pair(reg: str, rayon: str = "", punkt: str = ""):
     fam, name = parent["fio"].split()[:2]
     if parent["pol"] != "м":  # мать: имя отца берем из справочника
         with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10) as db:
-            name = db.execute("""SELECT im FROM fio_synth.name WHERE pol='м'
-                ORDER BY random() LIMIT 1""").fetchone()[0]
+            # имя мужчины из того же района: частые имена выпадают чаще редких
+            row = db.execute("""SELECT n.im FROM fio_synth.place p
+                JOIN fio_synth.queue q ON q.place = p.id
+                JOIN fio_synth.name n ON n.id = q.name
+                WHERE p.reg=%s AND p.rayon=%s AND n.pol='м'
+                ORDER BY random() LIMIT 1""", (reg, norm(rayon))).fetchone()
+        name = row[0] if row else "АЛЕКСАНДР"
     pol = "ж" if child["pol"] == "ж" else "м"
-    child_fio = f"{familiya(fam, pol)} {child['fio'].split()[1]} {otchestvo(name, pol)}"
+    child_fio = f"{familiya(fam, pol)} {POLNYE.get(child['fio'].split()[1], child['fio'].split()[1])} {otchestvo(POLNYE.get(name, name), pol)}"
     return [{**parent, "role": "родитель"},
             {**child, "fio": child_fio, "pol": pol, "role": "ребенок"}]
